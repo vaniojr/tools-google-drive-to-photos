@@ -21,14 +21,11 @@ dist/
 coverage/
 .vite/
 
-# Docker / runtime data (must not be committed; volumes own this at runtime)
-/database/
-/logs/
-/exports/
-/temp/
-!/logs/.gitkeep
-!/exports/.gitkeep
-!/temp/.gitkeep
+# Docker / runtime data — all runtime state (database, temp files, exports,
+# logs) lives only in named Docker volumes (app_db, app_temp, app_exports,
+# app_logs — see compose.yaml), never bind-mounted into the repository
+# (03-arquitetura.md SS11), so there is nothing under those names to ignore
+# here.
 
 # Editors / OS
 .DS_Store
