@@ -1,0 +1,13 @@
+services:
+  frontend:
+    restart: "no"
+
+  backend:
+    environment:
+      LOG_LEVEL: DEBUG
+    restart: "no"
+
+  worker:
+    environment:
+      LOG_LEVEL: DEBUG
+    restart: "no"

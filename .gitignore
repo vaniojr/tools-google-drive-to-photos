@@ -1,0 +1,37 @@
+# Environment
+.env
+/env/
+*.apps.googleusercontent.com.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+htmlcov/
+.coverage
+
+# Node / Frontend
+node_modules/
+dist/
+coverage/
+.vite/
+
+# Docker / runtime data (must not be committed; volumes own this at runtime)
+/database/
+/logs/
+/exports/
+/temp/
+!/logs/.gitkeep
+!/exports/.gitkeep
+!/temp/.gitkeep
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

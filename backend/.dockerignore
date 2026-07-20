@@ -1,0 +1,14 @@
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.venv
+.env
+.git
+logs
+exports
+temp
+data
+htmlcov
+.coverage
