@@ -37,6 +37,7 @@ def _seed_user(db_session: Session) -> str:
 def _make_job(
     user_id: str,
     *,
+    job_type: str = "inventory_migration",
     status: str = "pending",
     priority: int = 0,
     available_at: datetime = NOW,
@@ -49,7 +50,7 @@ def _make_job(
     return Job(
         id=str(uuid.uuid4()),
         user_id=user_id,
-        job_type="inventory_migration",
+        job_type=job_type,
         status=status,
         priority=priority,
         attempt_count=attempt_count,
@@ -117,6 +118,43 @@ def test_claim_next_prefers_higher_priority_over_older_availability(db_session: 
 
     assert claimed is not None
     assert claimed.id == newer_high_priority.id
+
+
+def test_claim_next_skips_excluded_job_types(db_session: Session) -> None:
+    user_id = _seed_user(db_session)
+    repo = SqlAlchemyJobRepository(db_session)
+    repo.create(_make_job(user_id, job_type="create_album", priority=10))
+    cleanup = _make_job(user_id, job_type="cleanup_drive_item")
+    repo.create(cleanup)
+    db_session.commit()
+
+    claimed = repo.claim_next(
+        worker_id="worker-1",
+        now=NOW,
+        lease_seconds=120,
+        excluded_job_types=frozenset({"process_media_item", "create_album"}),
+    )
+
+    assert claimed is not None
+    assert claimed.id == cleanup.id
+
+
+def test_claim_next_returns_none_when_only_excluded_types_are_available(
+    db_session: Session,
+) -> None:
+    user_id = _seed_user(db_session)
+    repo = SqlAlchemyJobRepository(db_session)
+    repo.create(_make_job(user_id, job_type="process_media_item"))
+    db_session.commit()
+
+    claimed = repo.claim_next(
+        worker_id="worker-1",
+        now=NOW,
+        lease_seconds=120,
+        excluded_job_types=frozenset({"process_media_item", "create_album"}),
+    )
+
+    assert claimed is None
 
 
 def test_claim_next_ignores_a_job_not_yet_available(db_session: Session) -> None:

@@ -956,9 +956,10 @@ JOB_POLL_INTERVAL_SECONDS=2
 JOB_LEASE_SECONDS=120
 WORKER_HEARTBEAT_SECONDS=15
 WORKER_HEALTH_TIMEOUT_SECONDS=60
+PHOTOS_RATE_LIMIT_COOLDOWN_SECONDS=300
 ```
 
-`MAX_RETRIES` bounds business-level retries of a whole job or migration item. It is distinct from `GOOGLE_MAX_RETRIES` (`09-google-api.md` §62), which bounds HTTP-level retries of a single outbound call within one job attempt (DEC-039). `WORKER_HEALTH_TIMEOUT_SECONDS` is the staleness threshold used by the worker healthcheck command (DEC-037).
+`MAX_RETRIES` bounds business-level retries of a whole job or migration item. It is distinct from `GOOGLE_MAX_RETRIES` (`09-google-api.md` §62), which bounds HTTP-level retries of a single outbound call within one job attempt (DEC-039). `WORKER_HEALTH_TIMEOUT_SECONDS` is the staleness threshold used by the worker healthcheck command (DEC-037). `PHOTOS_RATE_LIMIT_COOLDOWN_SECONDS` is distinct from both: it bounds how long the worker pauses *claiming new* `process_media_item`/`create_album` jobs after Google rate-limits the Photos API, so a still-exhausted quota does not get hammered by every new item in the queue (`09-google-api.md` §62, DEC-073).
 
 ---
 

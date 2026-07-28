@@ -70,6 +70,11 @@ from app.integrations.google.photos_port import GooglePhotosPort
 from app.worker.heartbeat import mark_stopped, upsert_heartbeat
 from app.worker.identity import resolve_worker_id
 from app.worker.media_creation_locks import get_media_creation_lock
+from app.worker.photos_rate_limit_cooldown import (
+    GOOGLE_RATE_LIMITED_ERROR_CODE,
+    PHOTOS_JOB_TYPES,
+    PhotosRateLimitCooldown,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +166,7 @@ async def _poll_loop(
     stop_event: asyncio.Event,
 ) -> None:
     last_heartbeat_at: datetime | None = None
+    photos_rate_limit_cooldown = PhotosRateLimitCooldown()
 
     while not stop_event.is_set():
         now = datetime.now(UTC)
@@ -182,6 +188,7 @@ async def _poll_loop(
             temporary_storage=temporary_storage,
             export_storage=export_storage,
             token_encryption=token_encryption,
+            photos_rate_limit_cooldown=photos_rate_limit_cooldown,
         )
         if processed:
             last_heartbeat_at = None  # force a fresh heartbeat next tick
@@ -204,6 +211,7 @@ async def _claim_and_process_batch(
     temporary_storage: TemporaryStorageManager,
     export_storage: ExportStorageManager,
     token_encryption: TokenEncryptionService,
+    photos_rate_limit_cooldown: PhotosRateLimitCooldown | None = None,
 ) -> int:
     """Claims up to `UPLOAD_CONCURRENCY` jobs and processes them
     concurrently. Returns how many were found, so the caller knows whether
@@ -214,12 +222,26 @@ async def _claim_and_process_batch(
     stays sequential (`claim_next` is already atomic per call, see
     `SqlAlchemyJobRepository`), so a batch smaller than the requested
     concurrency simply means fewer jobs were currently available.
+
+    `photos_rate_limit_cooldown`, while active, excludes `PHOTOS_JOB_TYPES`
+    from what gets claimed this batch (09-google-api.md SS62, DEC-073) —
+    unrelated job types (Drive cleanup, inventory, exports, ...) keep
+    being claimed and processed normally.
     """
+    now = datetime.now(UTC)
+    excluded_job_types = (
+        PHOTOS_JOB_TYPES
+        if photos_rate_limit_cooldown is not None and photos_rate_limit_cooldown.is_active(now)
+        else None
+    )
     max_concurrency = max(1, settings.upload_concurrency)
     jobs: list[Job] = []
     for _ in range(max_concurrency):
         job = _claim_next_job(
-            session_factory=session_factory, worker_id=worker_id, settings=settings
+            session_factory=session_factory,
+            worker_id=worker_id,
+            settings=settings,
+            excluded_job_types=excluded_job_types,
         )
         if job is None:
             break
@@ -337,6 +359,11 @@ async def _claim_and_process_batch(
 
     await asyncio.gather(*(_run_one(job) for job in jobs))
 
+    if photos_rate_limit_cooldown is not None:
+        _trigger_cooldown_if_rate_limited(
+            jobs, worker_id=worker_id, cooldown=photos_rate_limit_cooldown, settings=settings
+        )
+
     with session_scope(session_factory) as session:
         upsert_heartbeat(
             session, worker_id=worker_id, hostname=worker_id, status="idle", current_job_id=None
@@ -345,12 +372,52 @@ async def _claim_and_process_batch(
     return len(jobs)
 
 
+def _trigger_cooldown_if_rate_limited(
+    jobs: list[Job],
+    *,
+    worker_id: str,
+    cooldown: PhotosRateLimitCooldown,
+    settings: Settings,
+) -> None:
+    """Inspects the just-processed batch (each `Job` was mutated in place
+    by its Process*JobUseCase — see `ProcessMediaItemJobUseCase._record_failure`)
+    for a Photos-API job type whose *this* attempt failed with
+    `RateLimitError`. `status` must be checked alongside `last_error_code`
+    because a job that eventually succeeds keeps its previous attempt's
+    error code (09-google-api.md SS62, DEC-073)."""
+    failed_statuses = ("retry_scheduled", "failed")
+    for job in jobs:
+        if (
+            job.job_type in PHOTOS_JOB_TYPES
+            and job.status in failed_statuses
+            and job.last_error_code == GOOGLE_RATE_LIMITED_ERROR_CODE
+        ):
+            now = datetime.now(UTC)
+            logger.warning(
+                "photos_rate_limit_cooldown_triggered",
+                extra={
+                    "worker_id": worker_id,
+                    "job_id": job.id,
+                    "job_type": job.job_type,
+                },
+            )
+            cooldown.trigger(now=now, cooldown_seconds=settings.photos_rate_limit_cooldown_seconds)
+            return
+
+
 def _claim_next_job(
-    *, session_factory: sessionmaker[Session], worker_id: str, settings: Settings
+    *,
+    session_factory: sessionmaker[Session],
+    worker_id: str,
+    settings: Settings,
+    excluded_job_types: frozenset[str] | None = None,
 ) -> Job | None:
     with session_scope(session_factory) as session:
         return SqlAlchemyJobRepository(session).claim_next(
-            worker_id=worker_id, now=datetime.now(UTC), lease_seconds=settings.job_lease_seconds
+            worker_id=worker_id,
+            now=datetime.now(UTC),
+            lease_seconds=settings.job_lease_seconds,
+            excluded_job_types=excluded_job_types,
         )
 
 

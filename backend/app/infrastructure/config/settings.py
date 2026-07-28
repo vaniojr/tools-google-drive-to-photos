@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     job_lease_seconds: int = 120
     max_retries: int = 5
     upload_concurrency: int = 2
+    photos_rate_limit_cooldown_seconds: float = 300.0
 
     google_client_id: str = ""
     google_client_secret: str = ""

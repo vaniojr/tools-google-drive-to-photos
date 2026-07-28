@@ -221,12 +221,23 @@ class JobRepository(Protocol):
 
     def create(self, job: Job) -> None: ...
 
-    def claim_next(self, *, worker_id: str, now: datetime, lease_seconds: int) -> Job | None:
+    def claim_next(
+        self,
+        *,
+        worker_id: str,
+        now: datetime,
+        lease_seconds: int,
+        excluded_job_types: frozenset[str] | None = None,
+    ) -> Job | None:
         """Atomically claims the oldest, highest-priority eligible job (a
         conditional UPDATE guarded by status/available_at, checked via
         rowcount) so two workers can never both claim the same job
         (10-coding-standards.md SS13.2). Never claims a job whose migration
-        has requested (or completed) cancellation (07-roadmap.md Phase 8)."""
+        has requested (or completed) cancellation (07-roadmap.md Phase 8).
+        `excluded_job_types`, when given, skips those job types entirely —
+        used to pause claiming Photos-API job types during a rate-limit
+        cooldown without blocking unrelated job types (09-google-api.md
+        SS62, DEC-073)."""
         ...
 
     def has_in_flight_jobs_for_migration(self, migration_id: str) -> bool:

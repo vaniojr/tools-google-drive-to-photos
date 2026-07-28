@@ -93,7 +93,14 @@ class SqlAlchemyJobRepository:
             )
         )
 
-    def claim_next(self, *, worker_id: str, now: datetime, lease_seconds: int) -> Job | None:
+    def claim_next(
+        self,
+        *,
+        worker_id: str,
+        now: datetime,
+        lease_seconds: int,
+        excluded_job_types: frozenset[str] | None = None,
+    ) -> Job | None:
         # A migration that requested cancellation must never have new work
         # claimed on its behalf, whether that job was already pending
         # before the request or created afterward by an in-flight job's
@@ -110,6 +117,8 @@ class SqlAlchemyJobRepository:
                 | JobModel.migration_id.notin_(cancelled_migration_ids)
             )
         )
+        if excluded_job_types:
+            eligible = eligible & JobModel.job_type.notin_(excluded_job_types)
         candidate = self._session.execute(
             select(
                 JobModel.id,
